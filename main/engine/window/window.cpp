@@ -14,6 +14,7 @@
 
 #include "../embed/not_found_img.embed"
 #include "../embed/window.embed"
+#include "window_drag.hpp"
 
 // Emedded font
 #include "../imgui/embed/Hack-Regular.embed"
@@ -613,19 +614,29 @@ namespace Cherry {
       this->clickOffset = ImVec2(mousePos.x - titlebarMin.x, mousePos.y - titlebarMin.y);
     }
 
-    if (this->isMoving && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+    if (this->isMoving && !this->m_NativeMove && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
       if (!m_Resizing) {
-        ImVec2 mousePos = ImGui::GetMousePos();
         SDL_Window* sdlWindow = this->GetWindowHandle();
-        SDL_SetWindowPosition(
-            sdlWindow,
-            static_cast<int>(mousePos.x - this->clickOffset.x),
-            static_cast<int>(mousePos.y - this->clickOffset.y));
+
+        if (m_Specifications.DisableWindowManagerTitleBar) {
+          this->m_NativeMove = WindowDrag::BeginNativeMove(sdlWindow);
+        }
+
+        if (!this->m_NativeMove) {
+          ImVec2 mousePos = ImGui::GetMousePos();
+          SDL_SetWindowPosition(
+              sdlWindow,
+              static_cast<int>(mousePos.x - this->clickOffset.x),
+              static_cast<int>(mousePos.y - this->clickOffset.y));
+        }
       }
     }
 
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+    const bool stillHeld = this->m_NativeMove ? WindowDrag::IsNativeMoveActive(this->GetWindowHandle())
+                                              : ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    if (!stillHeld) {
       this->isMoving = false;
+      this->m_NativeMove = false;
     }
 
     auto* fgDrawList = ImGui::GetForegroundDrawList();

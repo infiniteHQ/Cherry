@@ -32,6 +32,7 @@
 #include "../hooks/hooks.hpp"
 #include "../shaders/shaders.hpp"
 #include "../window/window.hpp"
+#include "../window/window_drag.hpp"
 
 #ifdef CHERRY_ENABLE_NET
 
@@ -230,7 +231,10 @@ namespace Cherry {
     }
 
     int mouseX, mouseY;
-    SDL_GetGlobalMouseState(&mouseX, &mouseY);
+
+    if (!WindowDrag::GetPointerPosition(sdlWin, mouseX, mouseY)) {
+      SDL_GetGlobalMouseState(&mouseX, &mouseY);
+    }
 
     int numDisplays = SDL_GetNumVideoDisplays();
     int displayIndex = 0;
