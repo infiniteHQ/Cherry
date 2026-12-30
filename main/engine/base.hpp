@@ -313,6 +313,7 @@ namespace Cherry {
     std::string m_ParentAppWindowHost;
     std::string m_ParentAppWindow;
     DockEmplacement m_DockPlace;
+    bool m_UseDefaultSize = false;
     bool m_IsHandled;
     bool m_FromSave;
     bool m_FromNewWindow;

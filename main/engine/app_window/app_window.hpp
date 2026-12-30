@@ -38,61 +38,62 @@ namespace Cherry {
   class CHERRY_API AppWindow {
    public:
     AppWindow();
-    AppWindow(const std::string &id, const std::string &name);
-    AppWindow(const std::string &id, const std::string &name, const std::string &icon);
+    AppWindow(const std::string& id, const std::string& name);
+    AppWindow(const std::string& id, const std::string& name, const std::string& icon);
     ~AppWindow();
 
     void push_event();
-    void CtxRender(std::vector<std::shared_ptr<RedockRequest>> *reqs, const std::string &winname);
+    void CtxRender(std::vector<std::shared_ptr<RedockRequest>>* reqs, const std::string& winname);
     std::shared_ptr<RedockRequest> CreateRedockEvent(
-        const std::string &parentWindow,
+        const std::string& parentWindow,
         DockEmplacement emplacement,
-        const bool &fromSave = false,
-        const std::string &appWindow = "none",
-        const bool &newwin = false);
-    void AttachOnNewWindow(const ApplicationSpecification &spec);
-    void AttachOnWindow(const ApplicationSpecification &spec);
-    void AttachOnWindow(const std::string &window_name);
-    std::shared_ptr<Cherry::Image> GetImage(const std::string &path);
-    ImTextureID *GetTexture(const std::string &path);
+        const bool& fromSave = false,
+        const std::string& appWindow = "none",
+        const bool& newwin = false);
+    void AttachOnNewWindow(const ApplicationSpecification& spec);
+    void AttachOnWindow(const ApplicationSpecification& spec);
+    void AttachOnWindow(const std::string& window_name);
+    std::shared_ptr<Cherry::Image> GetImage(const std::string& path);
+    ImTextureID* GetTexture(const std::string& path);
     float EstimateMenubarRightWidth();
-    void SetSimpleStorage(const std::string &key, const std::string &data, const bool &persistant);
-    void SetWindowStorage(const std::string &key, const nlohmann::json &data, const bool &persistant);
-    std::shared_ptr<SimpleStorageItem> GetSimpleStorage(const std::string &key);
-    std::shared_ptr<WindowStorageItem> GetWindowStorage(const std::string &key);
+    void SetSimpleStorage(const std::string& key, const std::string& data, const bool& persistant);
+    void SetWindowStorage(const std::string& key, const nlohmann::json& data, const bool& persistant);
+    std::shared_ptr<SimpleStorageItem> GetSimpleStorage(const std::string& key);
+    std::shared_ptr<WindowStorageItem> GetWindowStorage(const std::string& key);
     std::unordered_map<std::string, std::shared_ptr<WindowStorageItem>> DumpWindowStorage();
     std::unordered_map<std::string, std::shared_ptr<SimpleStorageItem>> DumpSimpleStorage();
-    void SetDefaultBehavior(DefaultAppWindowBehaviors behavior, const std::string &value);
+    void SetDefaultBehavior(DefaultAppWindowBehaviors behavior, const std::string& value);
     std::string GetDefaultBehavior(DefaultAppWindowBehaviors behavior);
     void SpawnInNewWindow();
-    void SetRenderCallback(const std::function<void()> &render);
-    void SetLeftMenubarCallback(const std::function<void()> &right_menubar);
-    void SetRightMenubarCallback(const std::function<void()> &left_menubar);
-    void SetLeftBottombarCallback(const std::function<void()> &left_menubar);
-    void SetRightBottombarCallback(const std::function<void()> &right_menubar);
-    void SetIcon(const std::string &name);
-    void SetDockingMode(const bool &use_docking);
-    void SetFetchedSaveData(const std::string &key, const std::string &value);
+    void ResolveIdName();
+    void SetRenderCallback(const std::function<void()>& render);
+    void SetLeftMenubarCallback(const std::function<void()>& right_menubar);
+    void SetRightMenubarCallback(const std::function<void()>& left_menubar);
+    void SetLeftBottombarCallback(const std::function<void()>& left_menubar);
+    void SetRightBottombarCallback(const std::function<void()>& right_menubar);
+    void SetIcon(const std::string& name);
+    void SetDockingMode(const bool& use_docking);
+    void SetFetchedSaveData(const std::string& key, const std::string& value);
     void SetInstanciable();
-    std::string GetFetchedSaveData(const std::string &key);
-    void SetParent(const std::shared_ptr<AppWindow> &parent);
-    bool CheckWinParent(const std::string &parentname);
-    void SetParentWindow(const std::string &parentname);
-    void SetClosable(const bool &is_closable);
+    std::string GetFetchedSaveData(const std::string& key);
+    void SetParent(const std::shared_ptr<AppWindow>& parent);
+    bool CheckWinParent(const std::string& parentname);
+    void SetParentWindow(const std::string& parentname);
+    void SetClosable(const bool& is_closable);
     void SetCloseCallback(std::function<void()> close_callback);
-    void SetSaveMode(const bool &use_save_mode);
-    void SetSaved(const bool &new_state);
-    void SetOpened(const bool &new_state);
-    void SetDisableDragging(const bool &new_state);
-    void SetDisableContextMenu(const bool &new_state);
-    void SetInternalPaddingX(const float &new_padding);
-    void SetInternalPaddingY(const float &new_padding);
-    void SetVisibility(const bool &new_visibility);
-    void SetDeleteCallback(const std::function<void()> &callback);
+    void SetSaveMode(const bool& use_save_mode);
+    void SetSaved(const bool& new_state);
+    void SetOpened(const bool& new_state);
+    void SetDisableDragging(const bool& new_state);
+    void SetDisableContextMenu(const bool& new_state);
+    void SetInternalPaddingX(const float& new_padding);
+    void SetInternalPaddingY(const float& new_padding);
+    void SetVisibility(const bool& new_visibility);
+    void SetDeleteCallback(const std::function<void()>& callback);
     void DeleteSignal();
     std::string GetName();
-    std::string GetThemeProperty(const std::string &key);
-    void SetTheme(const std::string &theme_name);
+    std::string GetThemeProperty(const std::string& key);
+    void SetTheme(const std::string& theme_name);
     void RemoveTheme();
 
    public:
@@ -151,6 +152,8 @@ namespace Cherry {
     std::string m_PreviousDockingAppWindow = "none";
     std::string m_PreviousDockingAnchor = "none";
     int m_FrameCounterPreventUndock = 0;
+    int m_DefaultDockOrder = 0;      // order of docking by default behavior, 0 if never
+    bool m_DockedByDefault = false;  // still where its default behavior put it
 
     // Different than the default theme !
     // When the user specify this, the runtime will search level 3 theme at
@@ -182,19 +185,19 @@ namespace Cherry {
   class AppWindowWrapper : public std::enable_shared_from_this<AppWindowWrapper> {
    public:
     AppWindowWrapper();
-    AppWindowWrapper(const std::string &name);
-    AppWindowWrapper(const std::string &name, const std::function<void()> callback = []() { });
+    AppWindowWrapper(const std::string& name);
+    AppWindowWrapper(const std::string& name, const std::function<void()> callback = []() { });
 
-    std::shared_ptr<Cherry::AppWindow> &GetAppWindow();
+    std::shared_ptr<Cherry::AppWindow>& GetAppWindow();
     static std::shared_ptr<AppWindowWrapper> Create(
-        const std::string &name,
+        const std::string& name,
         const std::function<void()> callback = []() { });
-    void SetRender(const std::function<void()> &callback);
+    void SetRender(const std::function<void()>& callback);
     void SetupRenderCallback();
     void Render();
 
     // Internal & private managment of Components
-    std::vector<std::shared_ptr<Component>> *GetComponents() {
+    std::vector<std::shared_ptr<Component>>* GetComponents() {
       return &m_PrivateComponents;
     }
 

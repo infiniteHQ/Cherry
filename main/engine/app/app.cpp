@@ -346,6 +346,15 @@ namespace Cherry {
     snap.isDragging = false;
   }
 
+  static void DropRedockRequests(std::vector<std::shared_ptr<RedockRequest>>& requests, const std::string& appwindow_id) {
+    requests.erase(
+        std::remove_if(
+            requests.begin(),
+            requests.end(),
+            [&](const std::shared_ptr<RedockRequest>& req) { return req->m_ParentAppWindowHost == appwindow_id; }),
+        requests.end());
+  }
+
   Application::Application(const ApplicationSpecification& specification) : m_DefaultSpecification(specification) {
     s_Instance = this;
     m_RootPath = Application::CookPath("");
@@ -1012,6 +1021,7 @@ namespace Cherry {
             c_CurrentDragDropState->CreateNewWindow);
 
         app_win->m_PreviousDocking = state->LastDraggingPlace;
+        app_win->m_DockedByDefault = false;
 
         s_Instance->LatestRequest = req;
         s_Instance->m_RedockRequests.push_back(req);
@@ -1474,6 +1484,73 @@ namespace Cherry {
     return results;
   }
 
+  static bool AreSiblingAppWindows(const std::shared_ptr<AppWindow>& a, const std::shared_ptr<AppWindow>& b) {
+    if (a->m_HaveParentAppWindow != b->m_HaveParentAppWindow)
+      return false;
+    return !a->m_HaveParentAppWindow ||
+           (a->m_ParentAppWindow && b->m_ParentAppWindow && a->m_ParentAppWindow == b->m_ParentAppWindow);
+  }
+
+  // Zone filled by a default docking behavior: "left", "left_up" and "emplace_left"
+  // all belong to the "left" zone.
+  static std::string DockZone(const std::string& behavior) {
+    const std::string value = behavior.rfind("emplace_", 0) == 0 ? behavior.substr(8) : behavior;
+    return value.substr(0, value.find('_'));
+  }
+
+  static DockEmplacement DockDirection(const std::string& name) {
+    if (name == "left")
+      return DockEmplacement::DockLeft;
+    if (name == "right")
+      return DockEmplacement::DockRight;
+    if (name == "up")
+      return DockEmplacement::DockUp;
+    if (name == "down")
+      return DockEmplacement::DockDown;
+    return DockEmplacement::DockFull;
+  }
+
+  // Turns the DefaultDocking behavior into an emplacement, relative to the window
+  // named by `anchor` when there is one.
+  static DockEmplacement ResolveDefaultDocking(
+      const std::shared_ptr<AppWindow>& appwin,
+      const std::vector<std::shared_ptr<AppWindow>>& appwindows,
+      std::string& anchor) {
+    const std::string behavior = appwin->GetDefaultBehavior(DefaultAppWindowBehaviors::DefaultDocking);
+    const bool emplace = behavior.rfind("emplace_", 0) == 0;
+    const std::string zone = DockZone(behavior);
+    const size_t separator = behavior.find('_');
+    const bool compound = !emplace && separator != std::string::npos;
+
+    if (!emplace && !compound)
+      return DockDirection(behavior);
+
+    // Last docked sibling of the zone. Compound behaviors ("left_down") prefer the
+    // window that opened it ("left").
+    std::shared_ptr<AppWindow> last;
+    std::shared_ptr<AppWindow> primary;
+    for (auto& candidate : appwindows) {
+      if (!candidate || candidate == appwin || candidate->m_DefaultDockOrder == 0 ||
+          !AreSiblingAppWindows(appwin, candidate))
+        continue;
+
+      const std::string other = candidate->GetDefaultBehavior(DefaultAppWindowBehaviors::DefaultDocking);
+      if (DockZone(other) != zone)
+        continue;
+      if (!last || candidate->m_DefaultDockOrder > last->m_DefaultDockOrder)
+        last = candidate;
+      if (other == zone)
+        primary = candidate;
+    }
+
+    const std::shared_ptr<AppWindow> target = compound && primary ? primary : last;
+    if (!target)
+      return DockDirection(zone);  // the zone does not exist yet, open it
+
+    anchor = target->m_IdName;
+    return compound ? DockDirection(behavior.substr(separator + 1)) : DockEmplacement::DockFull;
+  }
+
   void Application::ApplyDockingFromSave() {
     if (s_Instance->m_DefaultSpecification.RenderMode == WindowRenderingMethod::DockingWindows ||
         s_Instance->m_DefaultSpecification.RenderMode == WindowRenderingMethod::TabWidows ||
@@ -1484,7 +1561,28 @@ namespace Cherry {
         bool win_initialized = false;
         bool sizex_initialized = false;
 
+        // AttachOnNewWindow() is pending: default docking would pull it back here
+        if (!appwin->m_AttachRequest.m_IsFinished && !appwin->m_AttachRequest.m_ExistingWindow) {
+          appwin->ResolveIdName();
+          appwin->m_WindowRebuilded = true;
+          continue;
+        }
+
         if (!appwin->m_WindowRebuilded) {
+          appwin->ResolveIdName();
+
+          // Windows without a saved emplacement follow their default behaviors.
+          bool has_saved_place = false;
+          for (auto& savedappwin : s_Instance->m_SavedAppWindows) {
+            const std::string place = savedappwin->GetFetchedSaveData("dockplace");
+            if (appwin->m_IdName == savedappwin->m_IdName &&
+                (place == "full" || DockDirection(place) != DockEmplacement::DockFull)) {
+              has_saved_place = true;
+            }
+          }
+          if (!has_saved_place)
+            continue;
+
           std::shared_ptr<WindowDragDropState> dragdropstate = std::make_shared<WindowDragDropState>();
           dragdropstate->LastDraggingAppWindowHost = appwin->m_IdName;
           dragdropstate->FromSave = true;
@@ -1534,35 +1632,17 @@ namespace Cherry {
 
                 bool is_win_existing = false;
                 for (auto& win : s_Instance->m_Windows) {
-                  if (win->GetName() == appwin->GetFetchedSaveData("win")) {
+                  if (win->GetName() == savedappwin->GetFetchedSaveData("win")) {
                     is_win_existing = true;
                   }
                 }
 
                 if (!is_win_existing) {
-                  s_Instance->SpawnWindow(appwin->GetFetchedSaveData("win"));
+                  s_Instance->SpawnWindow(savedappwin->GetFetchedSaveData("win"));
                 }
 
                 bool win_initialized = true;
               }
-            }
-          }
-
-          if (!dockplace_initialized) {
-            dragdropstate->DragOwner = appwin->m_IdName;
-
-            if (appwin->GetDefaultBehavior(DefaultAppWindowBehaviors::DefaultDocking) == "right") {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockRight;
-            } else if (appwin->GetDefaultBehavior(DefaultAppWindowBehaviors::DefaultDocking) == "left") {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockLeft;
-            } else if (appwin->GetDefaultBehavior(DefaultAppWindowBehaviors::DefaultDocking) == "up") {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockUp;
-            } else if (appwin->GetDefaultBehavior(DefaultAppWindowBehaviors::DefaultDocking) == "down") {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockDown;
-            } else if (appwin->GetDefaultBehavior(DefaultAppWindowBehaviors::DefaultDocking) == "full") {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockFull;
-            } else {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockFull;
             }
           }
 
@@ -1591,6 +1671,8 @@ namespace Cherry {
         }
       }
     }
+
+    ApplyDockingFromDefault();
   }
 
   void Application::ApplyDockingFromDefault() {
@@ -1598,6 +1680,13 @@ namespace Cherry {
         s_Instance->m_DefaultSpecification.RenderMode == WindowRenderingMethod::TabWidows ||
         s_Instance->m_DefaultSpecification.RenderMode == WindowRenderingMethod::SimpleWindow) {
       for (auto& appwin : s_Instance->m_AppWindows) {
+        // AttachOnNewWindow() is pending: default docking would pull it back here
+        if (!appwin->m_AttachRequest.m_IsFinished && !appwin->m_AttachRequest.m_ExistingWindow) {
+          appwin->ResolveIdName();
+          appwin->m_WindowRebuilded = true;
+          continue;
+        }
+
         if (!appwin->m_WindowRebuilded) {
           bool dockplace_initialized = false;
           bool parent_initialized = false;
@@ -1606,97 +1695,20 @@ namespace Cherry {
 
           std::shared_ptr<WindowDragDropState> dragdropstate = std::make_shared<WindowDragDropState>();
 
+          appwin->ResolveIdName();
           dragdropstate->LastDraggingAppWindowHost = appwin->m_IdName;
           LastWindowPressed = dragdropstate->LastDraggingAppWindowHost;
           dragdropstate->LastDraggingPlace = DockEmplacement::DockFull;
 
           if (!dockplace_initialized) {
             dragdropstate->DragOwner = appwin->m_IdName;
+            dragdropstate->LastDraggingPlace =
+                ResolveDefaultDocking(appwin, s_Instance->m_AppWindows, dragdropstate->LastDraggingAppWindow);
+          }
 
-            std::string defaultDocking = appwin->GetDefaultBehavior(DefaultAppWindowBehaviors::DefaultDocking);
-
-            auto findSiblingByBehavior = [&](const std::string& targetBehavior) -> std::shared_ptr<AppWindow> {
-              for (auto& candidate : s_Instance->m_AppWindows) {
-                if (!candidate || candidate->m_IdName == appwin->m_IdName)
-                  continue;
-                if (!candidate->m_WindowRebuilded)
-                  continue;
-
-                bool isSibling = false;
-                if (appwin->m_HaveParentAppWindow && appwin->m_ParentAppWindow) {
-                  isSibling = candidate->m_HaveParentAppWindow && candidate->m_ParentAppWindow &&
-                              candidate->m_ParentAppWindow->m_IdName == appwin->m_ParentAppWindow->m_IdName;
-                } else {
-                  isSibling = !candidate->m_HaveParentAppWindow;
-                }
-
-                if (!isSibling)
-                  continue;
-                if (candidate->GetDefaultBehavior(DefaultAppWindowBehaviors::DefaultDocking) == targetBehavior)
-                  return candidate;
-              }
-              return nullptr;
-            };
-
-            std::string compoundPrimary;
-            DockEmplacement compoundSecondary = DockEmplacement::DockFull;
-            bool isCompound = false;
-
-            if (defaultDocking == "left_down") {
-              compoundPrimary = "left";
-              compoundSecondary = DockEmplacement::DockDown;
-              isCompound = true;
-            } else if (defaultDocking == "left_up") {
-              compoundPrimary = "left";
-              compoundSecondary = DockEmplacement::DockUp;
-              isCompound = true;
-            } else if (defaultDocking == "right_down") {
-              compoundPrimary = "right";
-              compoundSecondary = DockEmplacement::DockDown;
-              isCompound = true;
-            } else if (defaultDocking == "right_up") {
-              compoundPrimary = "right";
-              compoundSecondary = DockEmplacement::DockUp;
-              isCompound = true;
-            } else if (defaultDocking == "up_left") {
-              compoundPrimary = "up";
-              compoundSecondary = DockEmplacement::DockLeft;
-              isCompound = true;
-            } else if (defaultDocking == "up_right") {
-              compoundPrimary = "up";
-              compoundSecondary = DockEmplacement::DockRight;
-              isCompound = true;
-            } else if (defaultDocking == "down_left") {
-              compoundPrimary = "down";
-              compoundSecondary = DockEmplacement::DockLeft;
-              isCompound = true;
-            } else if (defaultDocking == "down_right") {
-              compoundPrimary = "down";
-              compoundSecondary = DockEmplacement::DockRight;
-              isCompound = true;
-            }
-
-            if (isCompound) {
-              auto anchor = findSiblingByBehavior(compoundPrimary);
-              if (anchor) {
-                dragdropstate->LastDraggingAppWindow = anchor->m_IdName;
-                dragdropstate->LastDraggingPlace = compoundSecondary;
-              } else {
-                dragdropstate->LastDraggingPlace = DockEmplacement::DockFull;
-              }
-            } else if (defaultDocking == "right") {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockRight;
-            } else if (defaultDocking == "left") {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockLeft;
-            } else if (defaultDocking == "up") {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockUp;
-            } else if (defaultDocking == "down") {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockDown;
-            } else if (defaultDocking == "full") {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockFull;
-            } else {
-              dragdropstate->LastDraggingPlace = DockEmplacement::DockFull;
-            }
+          if (appwin->m_DefaultDockOrder == 0) {
+            static int dockOrder = 0;
+            appwin->m_DefaultDockOrder = ++dockOrder;
           }
 
           appwin->m_PreviousDocking = dragdropstate->LastDraggingPlace;
@@ -1718,6 +1730,10 @@ namespace Cherry {
             child_req->m_ParentAppWindow = dragdropstate->LastDraggingAppWindow;
             child_req->m_FromNewWindow = false;
             child_req->m_IsObsolete = false;
+            child_req->m_UseDefaultSize = true;
+
+            appwin->m_DockedByDefault = true;
+            appwin->m_WindowNeedRebuild = false;  // this request places it, no second one
 
             appwin->m_WinParent = dragdropstate->LastDraggingWindow;
             s_Instance->m_RedockRequests.push_back(child_req);
@@ -1726,14 +1742,29 @@ namespace Cherry {
             appwin->m_WindowJustRebuilded = true;
             dragdropstate->DragOwner = "none";
             c_CurrentDragDropState = nullptr;
-
-            appwin->m_ParentAppWindow->m_WindowRebuilded = false;
-            appwin->m_ParentAppWindow->m_WindowJustRebuilded = false;
+            // Only a parent that was never placed still needs it: placing it again
+            // would apply the docking of all its sub windows a second time.
+            if (appwin->m_ParentAppWindow->m_DefaultDockOrder == 0) {
+              appwin->m_ParentAppWindow->m_WindowRebuilded = false;
+              appwin->m_ParentAppWindow->m_WindowJustRebuilded = false;
+            }
             continue;
           }
 
           c_CurrentDragDropState = dragdropstate;
+          const size_t requestCount = s_Instance->m_RedockRequests.size();
+
           Application::PushRedockEvent(c_CurrentDragDropState, true);
+
+          for (size_t i = requestCount; i < s_Instance->m_RedockRequests.size(); ++i) {
+            auto& request = s_Instance->m_RedockRequests[i];
+
+            if (!request)
+              continue;
+
+            request->m_UseDefaultSize = true;
+            appwin->m_DockedByDefault = true;
+          }
           dragdropstate->DragOwner = "none";
           c_CurrentDragDropState = nullptr;
 
@@ -1775,6 +1806,7 @@ namespace Cherry {
       child_req->m_ParentAppWindow = dragdropstate->LastDraggingAppWindow;
       child_req->m_FromNewWindow = false;
       child_req->m_IsObsolete = false;
+      child_req->m_UseDefaultSize = appwin->m_DockedByDefault;
 
       appwin->m_WinParent = dragdropstate->LastDraggingWindow;
       s_Instance->m_RedockRequests.push_back(child_req);
@@ -2296,6 +2328,8 @@ namespace Cherry {
               std::string win = Application::Get().SpawnWindow(appwin->m_AttachRequest.m_Specification);
               appwin->SetParentWindow(win);
               appwin->m_AttachRequest.m_IsFinished = true;
+              // Redock requests queued before the attach are obsolete
+              DropRedockRequests(m_RedockRequests, appwin->m_IdName);
             }
           }
         }
@@ -2553,6 +2587,8 @@ namespace Cherry {
             }
             appwin->SetParentWindow(win);
             appwin->m_AttachRequest.m_IsFinished = true;
+            // Redock requests queued before the attach are obsolete
+            DropRedockRequests(m_RedockRequests, appwin->m_IdName);
           }
         }
       }

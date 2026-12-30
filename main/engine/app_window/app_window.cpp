@@ -15,15 +15,35 @@
 
 namespace Cherry {
 
+  // DefaultSize: "300px" (or any value above 1) is in pixels, "25%" or "0.25" is a
+  // share of the area being split.
+  static float SplitRatio(const std::string& value, float available, float fallback) {
+    char* end = nullptr;
+    float number = std::strtof(value.c_str(), &end);
+    if (end == value.c_str() || !(number > 0.0f))
+      return fallback;
+
+    const std::string unit(end);
+    float ratio = number;
+    if (unit == "%") {
+      ratio = number / 100.0f;
+    } else if (unit == "px" || number > 1.0f) {
+      if (available <= 0.0f)
+        return fallback;
+      ratio = number / available;
+    }
+    return ImClamp(ratio, 0.05f, 0.95f);
+  }
+
   AppWindow::AppWindow() : m_ID("undefined"), m_Name("undefined") {
     //
   }
 
-  AppWindow::AppWindow(const std::string &id, const std::string &name) : m_ID(id), m_Name(name) {
+  AppWindow::AppWindow(const std::string& id, const std::string& name) : m_ID(id), m_Name(name) {
     //
   }
 
-  AppWindow::AppWindow(const std::string &id, const std::string &name, const std::string &icon)
+  AppWindow::AppWindow(const std::string& id, const std::string& name, const std::string& icon)
       : m_ID(id),
         m_Name(name),
         m_Icon(icon) {
@@ -38,7 +58,7 @@ namespace Cherry {
     return m_Name;
   }
 
-  std::string AppWindow::GetThemeProperty(const std::string &key) {
+  std::string AppWindow::GetThemeProperty(const std::string& key) {
     if (m_SelectedTheme == "undefined") {
       return "undefined";
     } else {
@@ -51,7 +71,7 @@ namespace Cherry {
     }
   }
 
-  void AppWindow::SetTheme(const std::string &theme_name) {
+  void AppWindow::SetTheme(const std::string& theme_name) {
     m_SelectedTheme = theme_name;
   }
 
@@ -60,11 +80,11 @@ namespace Cherry {
   }
 
   std::shared_ptr<RedockRequest> AppWindow::CreateRedockEvent(
-      const std::string &parentWindow,
+      const std::string& parentWindow,
       DockEmplacement emplacement,
-      const bool &fromSave,
-      const std::string &appWindow,
-      const bool &new_win) {
+      const bool& fromSave,
+      const std::string& appWindow,
+      const bool& new_win) {
     std::shared_ptr<RedockRequest> req = std::make_shared<RedockRequest>();
     req->m_DockPlace = emplacement;
     req->m_ParentAppWindow = appWindow;
@@ -75,20 +95,21 @@ namespace Cherry {
     return req;
   }
 
-  void AppWindow::AttachOnNewWindow(const ApplicationSpecification &spec) {
+  void AppWindow::AttachOnNewWindow(const ApplicationSpecification& spec) {
     m_AttachRequest.m_Specification = spec;
     m_AttachRequest.m_AppWindowName = m_IdName;
     m_AttachRequest.m_IsFinished = false;
+    m_AttachRequest.m_ExistingWindow = false;
   }
 
-  void AppWindow::AttachOnWindow(const ApplicationSpecification &spec) {
+  void AppWindow::AttachOnWindow(const ApplicationSpecification& spec) {
     m_AttachRequest.m_Specification = spec;
     m_AttachRequest.m_AppWindowName = m_IdName;
     m_AttachRequest.m_IsFinished = false;
     m_AttachRequest.m_ExistingWindow = true;
   }
 
-  void AppWindow::AttachOnWindow(const std::string &window_name) {
+  void AppWindow::AttachOnWindow(const std::string& window_name) {
     ApplicationSpecification spec;
     spec.SetName(window_name);
     m_AttachRequest.m_Specification = spec;
@@ -97,7 +118,7 @@ namespace Cherry {
     m_AttachRequest.m_ExistingWindow = true;
   }
 
-  void AppWindow::SetDeleteCallback(const std::function<void()> &callback) {
+  void AppWindow::SetDeleteCallback(const std::function<void()>& callback) {
     if (callback) {
       m_DeleteCallback = callback;
     }
@@ -110,7 +131,7 @@ namespace Cherry {
     }*/
   }
 
-  void AppWindow::CtxRender(std::vector<std::shared_ptr<RedockRequest>> *reqs, const std::string &winname) {
+  void AppWindow::CtxRender(std::vector<std::shared_ptr<RedockRequest>>* reqs, const std::string& winname) {
     // If static mode (only in app window) (and not immediate mode)
     CherryApp.ResetCurrentComponent();
     CherryApp.ResetNextComponent();
@@ -159,7 +180,7 @@ namespace Cherry {
     }
 
     std::shared_ptr<Window> window_instance;
-    for (auto &win : Application::Get().GetWindows()) {
+    for (auto& win : Application::Get().GetWindows()) {
       if (win->GetName() == winname) {
         window_instance = win;
       }
@@ -173,7 +194,7 @@ namespace Cherry {
 
     std::shared_ptr<Window> wind;
 
-    for (auto &win : Application::Get().GetWindows()) {
+    for (auto& win : Application::Get().GetWindows()) {
       if (win->GetName() == winname) {
         wind = win;
       }
@@ -186,7 +207,7 @@ namespace Cherry {
       ImGui::DockBuilderFinish(m_DockSpaceID);
     }
 
-    ImGuiWindow *currentWindow = ImGui::FindWindowByName(this->m_IdName.c_str());
+    ImGuiWindow* currentWindow = ImGui::FindWindowByName(this->m_IdName.c_str());
 
     if (currentWindow && currentWindow->DockId == 0) {
       ImGui::SetNextWindowDockID(m_DockSpaceID, ImGuiCond_Always);
@@ -195,7 +216,7 @@ namespace Cherry {
 
     if (reqs) {
       for (auto it = reqs->begin(); it != reqs->end();) {
-        const auto &req = *it;
+        const auto& req = *it;
 
         if (req->m_IsObsolete) {
           ++it;
@@ -203,7 +224,7 @@ namespace Cherry {
         }
 
         ImGuiID parentDockID = m_DockSpaceID;
-        ImGuiWindow *parentWindow = ImGui::FindWindowByName(req->m_ParentAppWindow.c_str());
+        ImGuiWindow* parentWindow = ImGui::FindWindowByName(req->m_ParentAppWindow.c_str());
 
         if (req->m_ParentAppWindowHost != this->m_IdName) {
           ++it;
@@ -219,25 +240,44 @@ namespace Cherry {
           Application::Get().SetIsDataSaved(false);
         }
 
-        if (parentWindow) {
+        if (parentWindow && parentWindow->DockId != 0) {
           parentDockID = parentWindow->DockId;
         }
+        // An already split node can neither be split again nor hold a window: use
+        // the central node of the dockspace instead.
+        ImGuiDockNode* node = ImGui::DockBuilderGetNode(parentDockID);
+        if (node && node->IsSplitNode()) {
+          if (ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(parentDockID)) {
+            node = central;
+            parentDockID = central->ID;
+          }
+        }
 
+        ImGuiDir direction = ImGuiDir_None;
+        float ratio = 0.5f;
         switch (req->m_DockPlace) {
-          case DockEmplacement::DockUp:
-            m_DockSpaceID = ImGui::DockBuilderSplitNode(parentDockID, ImGuiDir_Up, 0.5f, nullptr, &parentDockID);
-            break;
-          case DockEmplacement::DockDown:
-            m_DockSpaceID = ImGui::DockBuilderSplitNode(parentDockID, ImGuiDir_Down, 0.5f, nullptr, &parentDockID);
-            break;
+          case DockEmplacement::DockUp: direction = ImGuiDir_Up; break;
+          case DockEmplacement::DockDown: direction = ImGuiDir_Down; break;
           case DockEmplacement::DockLeft:
-            m_DockSpaceID = ImGui::DockBuilderSplitNode(parentDockID, ImGuiDir_Left, 0.3f, nullptr, &parentDockID);
+            direction = ImGuiDir_Left;
+            ratio = 0.3f;
             break;
           case DockEmplacement::DockRight:
-            m_DockSpaceID = ImGui::DockBuilderSplitNode(parentDockID, ImGuiDir_Right, 0.3f, nullptr, &parentDockID);
+            direction = ImGuiDir_Right;
+            ratio = 0.3f;
             break;
-          case DockEmplacement::DockFull: m_DockSpaceID = parentDockID; break;
+          case DockEmplacement::DockFull: break;
           default: ++it; continue;
+        }
+        if (direction == ImGuiDir_None) {
+          m_DockSpaceID = parentDockID;
+        } else {
+          if (req->m_UseDefaultSize && node) {
+            const bool horizontal = direction == ImGuiDir_Left || direction == ImGuiDir_Right;
+            ratio = SplitRatio(
+                GetDefaultBehavior(DefaultAppWindowBehaviors::DefaultSize), horizontal ? node->Size.x : node->Size.y, ratio);
+          }
+          m_DockSpaceID = ImGui::DockBuilderSplitNode(parentDockID, direction, ratio, nullptr, &parentDockID);
         }
 
         ImGui::SetNextWindowDockID(m_DockSpaceID, ImGuiCond_Always);
@@ -250,7 +290,7 @@ namespace Cherry {
       }
 
       if (delete_all) {
-        for (auto &request : *reqs) {
+        for (auto& request : *reqs) {
           if (request->m_ParentAppWindowHost == this->m_IdName) {
             request->m_IsObsolete = true;
           }
@@ -270,20 +310,10 @@ namespace Cherry {
     if (m_EnableBottomBar) {
       window_flags |= ImGuiWindowFlags_BottomBar;
     }
-
-    std::string window_name;
-
-    if (m_Name.rfind("?loc:", 0) == 0) {
-      std::string localeName = m_Name.substr(5);
-      window_name = Application::Get().GetLocale(localeName) + "####" + localeName;
-    } else {
-      window_name = m_Name;
-    }
-
-    m_IdName = window_name;
+    ResolveIdName();
 
     // TODO: Evaluate this in many contexts (security to prevent multiple renders of a same dear imgui window)
-    ImGuiWindow *existingWin = ImGui::FindWindowByName(m_IdName.c_str());
+    ImGuiWindow* existingWin = ImGui::FindWindowByName(m_IdName.c_str());
     if (existingWin && existingWin->LastFrameActive == ImGui::GetCurrentContext()->FrameCount) {
       return;
     }
@@ -380,7 +410,7 @@ namespace Cherry {
 
     ImGui::PopStyleVar(2);
 
-    ImGuiContext *ctx = ImGui::GetCurrentContext();
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
 
     if (this->m_TabMenuCallback) {
       ImGui::GetCurrentWindow()->ContextMenuCallback = this->m_TabMenuCallback;
@@ -418,7 +448,7 @@ namespace Cherry {
         if (Application::GetCurrentDragDropState()->DragOwner == this->m_IdName) {
           if (!ctx->DockTabStaticSelection.Pressed) {
             bool draggingAChild = false;
-            for (auto &win : Application::Get().GetAppWindows()) {
+            for (auto& win : Application::Get().GetAppWindows()) {
               if (win->m_IdName == Application::GetCurrentDragDropState()->LastDraggingAppWindowHost) {
                 if (win->m_HaveParentAppWindow) {
                   draggingAChild = true;
@@ -472,11 +502,11 @@ namespace Cherry {
 
       if (Application::GetDockIsDragging()) {
         if (m_DockingMode) {
-          for (auto &win : Application::Get().GetAppWindows()) {
+          for (auto& win : Application::Get().GetAppWindows()) {
             if (Application::GetCurrentDragDropState()->LastDraggingAppWindowHost == win->m_IdName) {
               if (win->m_HaveParentAppWindow) {
                 if (win->m_ParentAppWindow->m_IdName == this->m_IdName) {
-                  for (auto &winc : Application::Get().GetWindows()) {
+                  for (auto& winc : Application::Get().GetWindows()) {
                     if (winc->GetName() == winname) {
                       Window::ShowDockingPreview(dockID, winc.get(), Application::GetCurrentDragDropState());
                     }
@@ -488,7 +518,7 @@ namespace Cherry {
         }
       }
 
-      for (auto &win : Application::Get().GetAppWindows()) {
+      for (auto& win : Application::Get().GetAppWindows()) {
         if (win->m_HaveParentAppWindow) {
           if (win->m_ParentAppWindow->m_IdName == this->m_IdName) {
             if (win->CheckWinParent(winname)) {
@@ -559,11 +589,20 @@ namespace Cherry {
     }
   }
 
-  void AppWindow::SetVisibility(const bool &new_visibility) {
+  void AppWindow::ResolveIdName() {
+    if (m_Name.rfind("?loc:", 0) == 0) {
+      std::string localeName = m_Name.substr(5);
+      m_IdName = Application::Get().GetLocale(localeName) + "####" + localeName;
+    } else {
+      m_IdName = m_Name;
+    }
+  }
+
+  void AppWindow::SetVisibility(const bool& new_visibility) {
     m_Visible = new_visibility;
   }
 
-  bool AppWindow::CheckWinParent(const std::string &parentname) {
+  bool AppWindow::CheckWinParent(const std::string& parentname) {
     if (this->m_WinParent == parentname) {
       return true;
     }
@@ -571,11 +610,11 @@ namespace Cherry {
     return false;
   }
 
-  void AppWindow::SetParentWindow(const std::string &parentname) {
+  void AppWindow::SetParentWindow(const std::string& parentname) {
     this->m_WinParent = parentname;
   }
 
-  void AppWindow::SetClosable(const bool &is_closable) {
+  void AppWindow::SetClosable(const bool& is_closable) {
     this->m_Closable = is_closable;
   }
 
@@ -583,31 +622,31 @@ namespace Cherry {
     this->m_CloseCallback = close_callback;
   }
 
-  void AppWindow::SetSaveMode(const bool &use_save_mode) {
+  void AppWindow::SetSaveMode(const bool& use_save_mode) {
     this->m_SaveMode = use_save_mode;
   }
 
-  void AppWindow::SetSaved(const bool &new_state) {
+  void AppWindow::SetSaved(const bool& new_state) {
     this->m_Saved = new_state;
   }
 
-  void AppWindow::SetOpened(const bool &new_state) {
+  void AppWindow::SetOpened(const bool& new_state) {
     this->m_Opened = new_state;
   }
 
-  void AppWindow::SetDisableDragging(const bool &new_state) {
+  void AppWindow::SetDisableDragging(const bool& new_state) {
     this->m_DisableDragging = new_state;
   }
 
-  void AppWindow::SetDisableContextMenu(const bool &new_state) {
+  void AppWindow::SetDisableContextMenu(const bool& new_state) {
     this->m_DisableContextMenu = new_state;
   }
 
-  void AppWindow::SetInternalPaddingX(const float &new_padding) {
+  void AppWindow::SetInternalPaddingX(const float& new_padding) {
     this->m_InternalPaddingX = new_padding;
   }
 
-  void AppWindow::SetInternalPaddingY(const float &new_padding) {
+  void AppWindow::SetInternalPaddingY(const float& new_padding) {
     this->m_InternalPaddingY = new_padding;
   }
 
@@ -630,17 +669,17 @@ namespace Cherry {
     return width;
   }
 
-  void AppWindow::SetSimpleStorage(const std::string &key, const std::string &data, const bool &persistant) {
+  void AppWindow::SetSimpleStorage(const std::string& key, const std::string& data, const bool& persistant) {
     std::shared_ptr<SimpleStorageItem> value = std::make_shared<SimpleStorageItem>(data, persistant);
     m_Storage[key] = value;
   }
 
-  void AppWindow::SetWindowStorage(const std::string &key, const nlohmann::json &data, const bool &persistant) {
+  void AppWindow::SetWindowStorage(const std::string& key, const nlohmann::json& data, const bool& persistant) {
     std::shared_ptr<WindowStorageItem> value = std::make_shared<WindowStorageItem>(data, persistant);
     m_WindowStorage[key] = value;
   }
 
-  std::shared_ptr<SimpleStorageItem> AppWindow::GetSimpleStorage(const std::string &key) {
+  std::shared_ptr<SimpleStorageItem> AppWindow::GetSimpleStorage(const std::string& key) {
     if (m_Storage.find(key) != m_Storage.end()) {
       return m_Storage[key];
     } else {
@@ -648,7 +687,7 @@ namespace Cherry {
     }
   }
 
-  std::shared_ptr<WindowStorageItem> AppWindow::GetWindowStorage(const std::string &key) {
+  std::shared_ptr<WindowStorageItem> AppWindow::GetWindowStorage(const std::string& key) {
     if (m_WindowStorage.find(key) != m_WindowStorage.end()) {
       return m_WindowStorage[key];
     } else {
@@ -663,7 +702,7 @@ namespace Cherry {
     return m_Storage;
   }
 
-  void AppWindow::SetDefaultBehavior(DefaultAppWindowBehaviors behavior, const std::string &value) {
+  void AppWindow::SetDefaultBehavior(DefaultAppWindowBehaviors behavior, const std::string& value) {
     m_DefaultBehaviors[behavior] = value;
   }
 
@@ -678,39 +717,39 @@ namespace Cherry {
   void AppWindow::SpawnInNewWindow() {
   }
 
-  void AppWindow::SetRenderCallback(const std::function<void()> &render) {
+  void AppWindow::SetRenderCallback(const std::function<void()>& render) {
     m_Render = render;
   }
 
-  void AppWindow::SetLeftMenubarCallback(const std::function<void()> &right_menubar) {
+  void AppWindow::SetLeftMenubarCallback(const std::function<void()>& right_menubar) {
     m_MenubarLeft = right_menubar;
     m_EnableMenuBar = true;
   }
 
-  void AppWindow::SetRightMenubarCallback(const std::function<void()> &left_menubar) {
+  void AppWindow::SetRightMenubarCallback(const std::function<void()>& left_menubar) {
     m_MenubarRight = left_menubar;
     m_EnableMenuBar = true;
   }
 
-  void AppWindow::SetLeftBottombarCallback(const std::function<void()> &left_menubar) {
+  void AppWindow::SetLeftBottombarCallback(const std::function<void()>& left_menubar) {
     m_BottombarLeft = left_menubar;
     m_EnableBottomBar = true;
   }
 
-  void AppWindow::SetRightBottombarCallback(const std::function<void()> &right_menubar) {
+  void AppWindow::SetRightBottombarCallback(const std::function<void()>& right_menubar) {
     m_BottombarRight = right_menubar;
     m_EnableBottomBar = true;
   }
 
-  void AppWindow::SetIcon(const std::string &name) {
+  void AppWindow::SetIcon(const std::string& name) {
     m_Icon = name;
   }
 
-  void AppWindow::SetDockingMode(const bool &use_docking) {
+  void AppWindow::SetDockingMode(const bool& use_docking) {
     m_DockingMode = use_docking;
   }
 
-  void AppWindow::SetFetchedSaveData(const std::string &key, const std::string &value) {
+  void AppWindow::SetFetchedSaveData(const std::string& key, const std::string& value) {
     m_LastSaveData[key] = value;
   }
 
@@ -718,7 +757,7 @@ namespace Cherry {
     m_AppWindowType = AppWindowTypes::InstanciableWindow;
   }
 
-  std::string AppWindow::GetFetchedSaveData(const std::string &key) {
+  std::string AppWindow::GetFetchedSaveData(const std::string& key) {
     if (m_LastSaveData.find(key) != m_LastSaveData.end()) {
       return m_LastSaveData[key];
     } else {
@@ -726,8 +765,8 @@ namespace Cherry {
     }
   }
 
-  std::shared_ptr<Cherry::Image> AppWindow::GetImage(const std::string &path) {
-    for (auto &win : Application::Get().GetWindows()) {
+  std::shared_ptr<Cherry::Image> AppWindow::GetImage(const std::string& path) {
+    for (auto& win : Application::Get().GetWindows()) {
       if (this->CheckWinParent(win->GetName())) {
         return win->get(path);
       }
@@ -735,8 +774,8 @@ namespace Cherry {
     return nullptr;
   }
 
-  ImTextureID *AppWindow::GetTexture(const std::string &path) {
-    for (auto &win : Application::Get().GetWindows()) {
+  ImTextureID* AppWindow::GetTexture(const std::string& path) {
+    for (auto& win : Application::Get().GetWindows()) {
       if (this->CheckWinParent(win->GetName())) {
         static ImTextureID logoID = this->GetImage(m_Icon)->GetImGuiTextureID(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         return &logoID;
@@ -745,9 +784,9 @@ namespace Cherry {
     return nullptr;
   }
 
-  void AppWindow::SetParent(const std::shared_ptr<AppWindow> &parent) {
+  void AppWindow::SetParent(const std::shared_ptr<AppWindow>& parent) {
     m_ParentAppWindow = parent;
-    for (auto &appwin : Application::Get().GetAppWindows()) {
+    for (auto& appwin : Application::Get().GetAppWindows()) {
       if (appwin->m_IdName == this->m_IdName) {
         parent->m_SubAppWindows.push_back(appwin);
       }
@@ -759,26 +798,26 @@ namespace Cherry {
     m_AppWindow = std::make_shared<Cherry::AppWindow>("undefined_window", "undefined_window");
   }
 
-  AppWindowWrapper::AppWindowWrapper(const std::string &name) {
+  AppWindowWrapper::AppWindowWrapper(const std::string& name) {
     m_AppWindow = std::make_shared<Cherry::AppWindow>(name, name);
   }
 
-  AppWindowWrapper::AppWindowWrapper(const std::string &name, const std::function<void()> callback) {
+  AppWindowWrapper::AppWindowWrapper(const std::string& name, const std::function<void()> callback) {
     m_AppWindow = std::make_shared<Cherry::AppWindow>(name, name);
     this->SetRender(callback);
   }
 
-  std::shared_ptr<Cherry::AppWindow> &AppWindowWrapper::GetAppWindow() {
+  std::shared_ptr<Cherry::AppWindow>& AppWindowWrapper::GetAppWindow() {
     return m_AppWindow;
   }
 
-  std::shared_ptr<AppWindowWrapper> AppWindowWrapper::Create(const std::string &name, const std::function<void()> callback) {
+  std::shared_ptr<AppWindowWrapper> AppWindowWrapper::Create(const std::string& name, const std::function<void()> callback) {
     auto instance = std::shared_ptr<AppWindowWrapper>(new AppWindowWrapper(name, callback));
     instance->SetupRenderCallback();
     return instance;
   }
 
-  void AppWindowWrapper::SetRender(const std::function<void()> &callback) {
+  void AppWindowWrapper::SetRender(const std::function<void()>& callback) {
     m_RenderCallback = callback;
   }
 
